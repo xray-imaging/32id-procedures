@@ -22,6 +22,8 @@ Notes:
 
 import argparse
 import asyncio
+from datetime import datetime
+
 import numpy as np
 
 from nv200.nv200_device import NV200Device
@@ -148,9 +150,12 @@ async def main():
         wg_x, pos_x = await setup_triggered_step(dev_x, n=args.n, closed_loop=True, random=args.random, label='X axis')
         wg_y, pos_y = await setup_triggered_step(dev_y, n=args.n, closed_loop=True, random=args.random, label='Y axis')
 
-        np.savetxt('positions_x.txt', pos_x, fmt='%.4f', header='X positions (um)')
-        np.savetxt('positions_y.txt', pos_y, fmt='%.4f', header='Y positions (um)')
-        print(f'Positions saved to positions_x.txt and positions_y.txt')
+        timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+        fname_x = f'positions_x_{timestamp}.txt'
+        fname_y = f'positions_y_{timestamp}.txt'
+        np.savetxt(fname_x, pos_x, fmt='%.4f', header='X positions (um)')
+        np.savetxt(fname_y, pos_y, fmt='%.4f', header='Y positions (um)')
+        print(f'Positions saved to {fname_x} and {fname_y}')
 
         print('\nRunning. Each rising edge on TRG IN (I/O connector pin 3) steps to the next position.')
         loop = asyncio.get_running_loop()
@@ -163,8 +168,23 @@ async def main():
                     await wg.stop()
                 except Exception:
                     pass
+            # Restore normal closed-loop serial-driven control so the next user
+            # (Python or the EPICS IOC) inherits a sane state. Without the mode
+            # reset and a serial move, the setpoint source stays tied to the
+            # waveform buffer and serial `set` commands are silently ignored.
             try:
                 await dev.set_trigger_function(TriggerInFunction.DISABLED)
+            except Exception:
+                pass
+            try:
+                await dev.pid.set_mode(PidLoopMode.CLOSED_LOOP)
+            except Exception:
+                pass
+            try:
+                await dev.move_to_position(0.0)
+            except Exception:
+                pass
+            try:
                 await dev.close()
             except Exception:
                 pass
